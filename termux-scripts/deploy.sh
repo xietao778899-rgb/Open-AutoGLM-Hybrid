@@ -143,17 +143,37 @@ download_hybrid_scripts() {
     # 创建目录
     mkdir -p ~/.autoglm
     
-    # 下载 phone_controller.py (自动降级逻辑)
-    # 注意: 这里需要替换为实际的下载链接
-    # wget -O ~/.autoglm/phone_controller.py https://your-link/phone_controller.py
-    
-    # 暂时使用本地创建
-    cat > ~/.autoglm/phone_controller.py << 'PYTHON_EOF'
-# 这个文件会在后续步骤中创建
+    # 下载 phone_controller.py (自动降级逻辑)，使用仓库 raw 链接作为来源
+    RAW_URL="https://raw.githubusercontent.com/AuroraIsHappy/Open-AutoGLM-Hybrid/main/termux-scripts/phone_controller.py"
+    if wget -q -O "$HOME/.autoglm/phone_controller.py" "$RAW_URL"; then
+        print_success "已下载 phone_controller.py 到 ~/.autoglm/phone_controller.py"
+    else
+        print_warning "下载 phone_controller.py 失败，创建占位文件"
+        cat > "$HOME/.autoglm/phone_controller.py" << 'PYTHON_EOF'
+# 占位：phone_controller.py
 pass
 PYTHON_EOF
+    fi
     
-    print_success "混合方案脚本下载完成"
+    print_success "混合方案脚本准备完成"
+
+    # 额外步骤 1：确保 PYTHONPATH 包含 ~/.autoglm（持久化到 ~/.bashrc）
+    BASHRC="$HOME/.bashrc"
+    PY_LINE='export PYTHONPATH="$HOME/.autoglm:$PYTHONPATH"'
+    if ! grep -qxF "$PY_LINE" "$BASHRC" 2>/dev/null; then
+        echo "" >> "$BASHRC"
+        echo "# AutoGLM helper path" >> "$BASHRC"
+        echo "$PY_LINE" >> "$BASHRC"
+        print_info "已将 PYTHONPATH 设置写入 $BASHRC"
+    else
+        print_info "PYTHONPATH 已存在于 $BASHRC"
+    fi
+
+    # 额外步骤 2：如果存在 ~/Open-AutoGLM 工作目录，则将 phone_controller.py 复制到其根目录，方便 ai_agent import
+    if [ -f "$HOME/.autoglm/phone_controller.py" ] && [ -d "$HOME/Open-AutoGLM" ]; then
+        cp -f "$HOME/.autoglm/phone_controller.py" "$HOME/Open-AutoGLM/phone_controller.py"
+        print_success "已将 phone_controller.py 复制到 ~/Open-AutoGLM/phone_controller.py"
+    fi
 }
 
 # 配置 GRS AI
