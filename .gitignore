@@ -47,3 +47,8 @@ Thumbs.db
 # Termux
 *.swp
 *~
+
+# Server
+server/.env
+server/autoglm.db
+server/*.db

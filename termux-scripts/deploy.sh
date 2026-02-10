@@ -1,7 +1,8 @@
 #!/data/data/com.termux/files/usr/bin/bash
 
 # Open-AutoGLM 混合方案 - Termux 一键部署脚本
-# 版本: 1.0.0
+# 版本: 2.0.0
+# 变更: 支持服务端模式（API Key 由服务端管理）
 
 set -e
 
@@ -10,6 +11,7 @@ RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
+CYAN='\033[0;36m'
 NC='\033[0m' # No Color
 
 # 打印函数
@@ -33,7 +35,7 @@ print_header() {
     echo ""
     echo "============================================================"
     echo "  Open-AutoGLM 混合方案 - 一键部署"
-    echo "  版本: 1.0.0"
+    echo "  版本: 2.0.0 (支持服务端模式)"
     echo "============================================================"
     echo ""
 }
@@ -156,9 +158,119 @@ PYTHON_EOF
     print_success "混合方案脚本下载完成"
 }
 
-# 配置 GRS AI
-configure_grsai() {
-    print_info "配置 GRS AI..."
+# 选择运行模式
+select_mode() {
+    echo ""
+    echo -e "${CYAN}============================================================${NC}"
+    echo -e "${CYAN}  请选择运行模式${NC}"
+    echo -e "${CYAN}============================================================${NC}"
+    echo ""
+    echo "  1) 服务端模式 (推荐)"
+    echo "     - API Key 安全存储在服务端"
+    echo "     - 客户端通过设备令牌认证"
+    echo "     - 支持多设备管理和使用统计"
+    echo ""
+    echo "  2) 本地模式 (传统)"
+    echo "     - API Key 存储在手机本地"
+    echo "     - 适合单机使用或离线场景"
+    echo ""
+    read -p "请选择 (1/2): " mode_choice
+    
+    case $mode_choice in
+        1)
+            configure_server_mode
+            ;;
+        2)
+            configure_local_mode
+            ;;
+        *)
+            print_warning "无效选择，默认使用服务端模式"
+            configure_server_mode
+            ;;
+    esac
+}
+
+# 配置服务端模式
+configure_server_mode() {
+    print_info "配置服务端模式..."
+    
+    echo ""
+    echo "请输入 AutoGLM API Server 的地址:"
+    echo "（例如: http://192.168.1.100:9000 或 https://your-server.com）"
+    read -p "服务端地址: " server_url
+    
+    if [ -z "$server_url" ]; then
+        print_error "未输入服务端地址"
+        print_info "提示: 请先在服务器上部署 AutoGLM API Server"
+        print_info "部署方法: cd server && pip install -r requirements.txt && python main.py"
+        exit 1
+    fi
+    
+    # 测试服务端连接
+    print_info "测试服务端连接..."
+    if curl -s "${server_url}/health" > /dev/null 2>&1; then
+        print_success "服务端连接成功！"
+    else
+        print_warning "无法连接到服务端: ${server_url}"
+        read -p "是否继续配置? (y/n): " confirm
+        if [ "$confirm" != "y" ]; then
+            exit 1
+        fi
+    fi
+    
+    echo ""
+    echo "请输入设备令牌 (Device Token):"
+    echo "（由管理员注册设备时获取，格式: aglm_xxxx...）"
+    read -p "设备令牌: " device_token
+    
+    if [ -z "$device_token" ]; then
+        print_error "未输入设备令牌"
+        print_info "提示: 请管理员通过以下命令注册设备:"
+        print_info "  curl -X POST ${server_url}/api/v1/devices/register \\"
+        print_info "    -H 'Authorization: Bearer <admin_token>' \\"
+        print_info "    -H 'Content-Type: application/json' \\"
+        print_info "    -d '{\"name\": \"我的手机\"}'"
+        exit 1
+    fi
+    
+    # 创建配置文件（服务端模式）
+    cat > ~/.autoglm/config.sh << EOF
+#!/data/data/com.termux/files/usr/bin/bash
+
+# AutoGLM 配置 - 服务端模式
+# 版本: 2.0.0
+# 模式: server
+
+# AutoGLM API Server 配置
+export AUTOGLM_SERVER_URL="${server_url}"
+export AUTOGLM_DEVICE_TOKEN="${device_token}"
+
+# AutoGLM Helper 配置（本地设备控制）
+export AUTOGLM_HELPER_URL="http://localhost:8080"
+
+# 注意: AI API Key 由服务端管理，无需在此配置
+EOF
+    
+    # 添加到 .bashrc
+    if ! grep -q "source ~/.autoglm/config.sh" ~/.bashrc; then
+        echo "" >> ~/.bashrc
+        echo "# AutoGLM 配置" >> ~/.bashrc
+        echo "source ~/.autoglm/config.sh" >> ~/.bashrc
+    fi
+    
+    # 立即加载配置
+    source ~/.autoglm/config.sh
+    
+    print_success "服务端模式配置完成！"
+    echo ""
+    echo -e "  服务端地址: ${GREEN}${server_url}${NC}"
+    echo -e "  设备令牌: ${GREEN}${device_token:0:10}...${NC}"
+    echo ""
+}
+
+# 配置本地模式（兼容旧版）
+configure_local_mode() {
+    print_info "配置本地模式..."
     
     echo ""
     echo "请输入您的 GRS AI API Key:"
@@ -170,11 +282,15 @@ configure_grsai() {
         return
     fi
     
-    # 创建配置文件
+    # 创建配置文件（本地模式）
     cat > ~/.autoglm/config.sh << EOF
 #!/data/data/com.termux/files/usr/bin/bash
 
-# GRS AI 配置
+# AutoGLM 配置 - 本地模式
+# 版本: 2.0.0
+# 模式: local
+
+# GRS AI 配置（本地存储）
 export PHONE_AGENT_BASE_URL="https://api.grsai.com/v1"
 export PHONE_AGENT_API_KEY="$api_key"
 export PHONE_AGENT_MODEL="gpt-4-vision-preview"
@@ -193,12 +309,15 @@ EOF
     # 立即加载配置
     source ~/.autoglm/config.sh
     
-    print_success "GRS AI 配置完成"
+    print_success "本地模式配置完成！"
+    print_warning "注意: 本地模式下 API Key 存储在手机上，建议使用服务端模式以提高安全性"
 }
 
 # 创建启动脚本
 create_launcher() {
     print_info "创建启动脚本..."
+    
+    mkdir -p ~/bin
     
     # 创建 autoglm 命令
     cat > ~/bin/autoglm << 'LAUNCHER_EOF'
@@ -206,6 +325,19 @@ create_launcher() {
 
 # 加载配置
 source ~/.autoglm/config.sh
+
+# 显示运行模式
+if [ -n "$AUTOGLM_SERVER_URL" ] && [ -n "$AUTOGLM_DEVICE_TOKEN" ]; then
+    echo "运行模式: 服务端代理"
+    echo "服务端: $AUTOGLM_SERVER_URL"
+elif [ -n "$PHONE_AGENT_API_KEY" ]; then
+    echo "运行模式: 本地直连"
+else
+    echo "错误: 未配置运行模式，请运行 deploy.sh 进行配置"
+    exit 1
+fi
+
+echo ""
 
 # 启动 AutoGLM
 cd ~/Open-AutoGLM
@@ -271,16 +403,35 @@ show_completion() {
     echo "  2. 在 Termux 中输入: autoglm"
     echo "  3. 输入任务，如: 打开淘宝搜索蓝牙耳机"
     echo ""
+    
+    # 根据模式显示不同信息
+    if [ -n "$AUTOGLM_SERVER_URL" ]; then
+        echo "运行模式: 服务端代理"
+        echo "  服务端地址: $AUTOGLM_SERVER_URL"
+        echo "  API Key 由服务端安全管理，无需本地配置"
+    else
+        echo "运行模式: 本地直连"
+        echo "  API Key 存储在: ~/.autoglm/config.sh"
+        echo "  建议迁移到服务端模式以提高安全性"
+    fi
+    
+    echo ""
     echo "配置文件:"
     echo "  ~/.autoglm/config.sh"
     echo ""
     echo "启动命令:"
     echo "  autoglm"
     echo ""
+    echo "切换模式:"
+    echo "  重新运行 deploy.sh 选择不同的运行模式"
+    echo ""
     echo "故障排除:"
     echo "  - 检查 AutoGLM Helper 是否运行"
     echo "  - 检查无障碍权限是否开启"
     echo "  - 测试连接: curl http://localhost:8080/status"
+    if [ -n "$AUTOGLM_SERVER_URL" ]; then
+        echo "  - 测试服务端: curl ${AUTOGLM_SERVER_URL}/health"
+    fi
     echo ""
     echo "============================================================"
     echo ""
@@ -304,7 +455,7 @@ main() {
     download_autoglm
     install_autoglm
     download_hybrid_scripts
-    configure_grsai
+    select_mode           # 替换旧的 configure_grsai，支持选择模式
     create_launcher
     check_helper_app
     show_completion

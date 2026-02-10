@@ -15,19 +15,41 @@
 ### 核心特性
 
 - ✅ **纯手机端运行** - 无需电脑，随时随地使用
+- ✅ **API Key 服务端管理** - Key 安全存储在服务端，客户端无需持有 (v2.0)
 - ✅ **智能降级** - 自动选择最佳控制方式（无障碍服务 / LADB）
 - ✅ **高成功率** - 95-99% 成功率，稳定可靠
 - ✅ **一键部署** - 自动化部署脚本，30 分钟完成
+- ✅ **多设备管理** - 通过服务端统一管理多台设备 (v2.0)
 - ✅ **开源透明** - 所有代码开源，可审查
 
 ---
 
 ## 📱 工作原理
 
+### v2.0 服务端模式 (推荐)
+
 ```
 您的输入
     ↓
-Termux (Python + Open-AutoGLM)
+Termux (Python)  ──── 设备令牌认证 ────→  AutoGLM API Server (持有 AI API Key)
+    ↓                                          ↓
+    ↓                                     GRS AI (视觉理解 + 任务规划)
+    ↓                                          ↓
+    ↓  ←──────── AI 分析结果 ──────────────────┘
+    ↓
+AutoGLM Helper (无障碍服务)
+    ↓
+手机自动执行操作
+```
+
+> **安全优势**: AI API Key 存储在服务端，手机上不保存任何敏感密钥
+
+### 传统本地模式
+
+```
+您的输入
+    ↓
+Termux (Python + 本地 API Key)
     ↓
 GRS AI (视觉理解 + 任务规划)
     ↓
@@ -36,7 +58,7 @@ AutoGLM Helper (无障碍服务)
 手机自动执行操作
 ```
 
-### 双模式支持
+### 设备控制模式
 
 **模式 1: 无障碍服务 (推荐)**
 - 成功率: 90-98%
@@ -110,15 +132,28 @@ Open-AutoGLM-Hybrid/
 │   │   └── res/
 │   └── build.gradle.kts
 │
+├── server/                   # API 服务端 (v2.0 新增)
+│   ├── main.py               # FastAPI 主入口
+│   ├── config.py             # 配置管理（AI API Key 安全存储）
+│   ├── auth.py               # 设备认证
+│   ├── database.py           # 数据库
+│   ├── admin_cli.py          # 管理员工具
+│   ├── routers/
+│   │   ├── device.py         # 设备管理 API
+│   │   ├── proxy.py          # AI API 代理
+│   │   └── task.py           # 任务管理 API
+│   ├── requirements.txt
+│   └── .env.example
+│
 ├── termux-scripts/           # Termux 脚本
-│   ├── deploy.sh             # 一键部署脚本
-│   └── phone_controller.py   # 手机控制器（自动降级）
+│   ├── deploy.sh             # 一键部署脚本（支持服务端/本地模式）
+│   └── phone_controller.py   # 手机控制器（支持服务端代理）
 │
 ├── docs/                     # 文档
 │   ├── DEPLOYMENT_GUIDE.md   # 部署指南
+│   ├── SERVER_DEPLOYMENT.md  # 服务端部署指南 (v2.0)
 │   ├── USER_MANUAL.md        # 用户手册
-│   ├── TROUBLESHOOTING.md    # 故障排除
-│   └── FAQ.md                # 常见问题
+│   └── ...
 │
 ├── ARCHITECTURE.md           # 架构设计
 └── README.md                 # 本文件
@@ -131,6 +166,7 @@ Open-AutoGLM-Hybrid/
 ### 用户文档
 
 - [部署指南](docs/DEPLOYMENT_GUIDE.md) - 详细的部署步骤（含图文）
+- [**服务端部署指南**](docs/SERVER_DEPLOYMENT.md) - API Server 部署和配置 (v2.0)
 - [用户手册](docs/USER_MANUAL.md) - 日常使用指南
 - [常见问题](docs/FAQ.md) - 常见问题解答
 - [故障排除](docs/TROUBLESHOOTING.md) - 问题诊断和解决
@@ -215,10 +251,17 @@ Open-AutoGLM-Hybrid/
 - **核心技术**: AccessibilityService, NanoHTTPD
 - **大小**: ~2 MB
 
+### API 服务端 (v2.0 新增)
+
+- **语言**: Python 3.8+
+- **框架**: FastAPI
+- **核心功能**: AI API 代理、设备认证、任务管理
+- **数据库**: SQLite
+
 ### Termux 脚本
 
 - **语言**: Python 3.11, Bash
-- **依赖**: Pillow, openai, requests
+- **依赖**: Pillow, requests
 - **兼容性**: Termux on Android
 
 ---
@@ -227,9 +270,10 @@ Open-AutoGLM-Hybrid/
 
 ### 隐私保护
 
-- ✅ 所有操作仅在本地执行
+- ✅ AI API Key 安全存储在服务端（v2.0 推荐模式）
+- ✅ 设备通过独立令牌认证，可随时吊销
+- ✅ 所有设备操作仅在本地执行
 - ✅ 不上传任何用户数据
-- ✅ API Key 仅存储在本地
 - ✅ 开源代码可审查
 
 ### 权限说明
@@ -280,22 +324,27 @@ Open-AutoGLM-Hybrid/
 
 ## 🗺️ 路线图
 
-### v1.0.0 (当前)
+### v1.0.0
 - ✅ 无障碍服务模式
 - ✅ LADB 备用模式
 - ✅ 自动降级逻辑
 - ✅ 一键部署脚本
 
-### v1.1.0 (计划中)
+### v2.0.0 (当前)
+- ✅ API 服务端（AI API Key 服务端管理）
+- ✅ 设备认证和令牌管理
+- ✅ AI API 代理（OpenAI 兼容）
+- ✅ 任务管理和使用统计
+- ✅ 管理员 CLI 工具
+
+### v2.1.0 (计划中)
+- [ ] Web 管理界面
 - [ ] 语音输入支持
 - [ ] 任务录制和回放
-- [ ] Web 管理界面
-- [ ] 多设备管理
 
-### v2.0.0 (未来)
+### v3.0.0 (未来)
 - [ ] 云端任务同步
 - [ ] 任务市场
-- [ ] 社区分享
 - [ ] 企业版功能
 
 ---
