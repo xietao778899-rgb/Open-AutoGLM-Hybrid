@@ -21,14 +21,28 @@ Open-AutoGLM-Hybrid/
 │   ├── build.gradle.kts                                   # 项目构建配置
 │   └── settings.gradle.kts                                # 项目设置
 │
+├── server/                         # API 服务端（v2.0 新增）
+│   ├── main.py                     # FastAPI 主入口
+│   ├── config.py                   # 配置管理（AI API Key 等）
+│   ├── auth.py                     # 认证模块
+│   ├── database.py                 # 数据库（SQLite）
+│   ├── admin_cli.py                # 管理员 CLI 工具
+│   ├── routers/
+│   │   ├── device.py               # 设备管理路由
+│   │   ├── proxy.py                # AI API 代理路由
+│   │   └── task.py                 # 任务管理路由
+│   ├── requirements.txt            # Python 依赖
+│   ├── .env.example                # 环境变量模板
+│   ├── start.sh                    # Linux/Mac 启动脚本
+│   └── start.bat                   # Windows 启动脚本
+│
 ├── termux-scripts/                 # Termux 脚本
-│   ├── deploy.sh                   # 一键部署脚本
-│   ├── autoglm                     # 启动脚本
-│   ├── phone_controller.py         # 手机控制器（自动降级）
-│   └── requirements.txt            # Python 依赖
+│   ├── deploy.sh                   # 一键部署脚本（v2.0 支持服务端模式）
+│   └── phone_controller.py         # 手机控制器（v2.0 支持服务端代理）
 │
 ├── docs/                           # 文档
 │   ├── DEPLOYMENT_GUIDE.md         # 部署指南
+│   ├── SERVER_DEPLOYMENT.md        # 服务端部署指南（v2.0 新增）
 │   ├── USER_MANUAL.md              # 使用手册
 │   ├── TROUBLESHOOTING.md          # 故障排除
 │   └── FAQ.md                      # 常见问题
@@ -62,56 +76,92 @@ GET  /screenshot   - 获取截图
 GET  /status       - 检查服务状态
 ```
 
-### 2. Termux 集成
+### 2. API 服务端 (v2.0 新增)
+
+**技术栈**:
+- Python 3.8+
+- FastAPI (Web 框架)
+- httpx (异步 HTTP 客户端)
+- SQLite (数据存储)
+
+**核心功能**:
+1. **AI API 代理** — 客户端无需持有 API Key，由服务端安全注入
+2. **设备管理** — 注册和认证设备，通过设备令牌控制访问
+3. **任务管理** — 记录和追踪自动化任务
+4. **使用统计** — 监控每个设备的 API 调用量
+
+**API 接口**:
+```
+POST /api/v1/devices/register         - 注册设备（管理员）
+GET  /api/v1/devices/me               - 获取设备信息
+POST /api/v1/ai/chat/completions      - AI 聊天补全代理
+POST /api/v1/ai/simple                - 简化 AI 调用
+GET  /api/v1/ai/models                - 可用模型
+GET  /api/v1/ai/usage                 - 使用统计
+POST /api/v1/tasks/                   - 创建任务
+GET  /api/v1/tasks/                   - 列出任务
+```
+
+### 3. Termux 集成
 
 **技术栈**:
 - Python 3.11
 - requests (HTTP 客户端)
 - Pillow (图像处理)
-- openai (GRS AI 客户端)
 
 **核心组件**:
-1. `phone_controller.py` - 手机控制器（自动降级逻辑）
-2. `deploy.sh` - 一键部署脚本
+1. `phone_controller.py` - 手机控制器（v2.0 支持服务端代理 + 自动降级）
+2. `deploy.sh` - 一键部署脚本（v2.0 支持选择运行模式）
 3. `autoglm` - 启动脚本
 
-**自动降级逻辑**:
+**自动降级逻辑 (v2.0)**:
 ```python
 class PhoneController:
     def __init__(self):
-        # 1. 尝试无障碍服务
+        # 1. 检查服务端代理模式（AI API 调用）
+        if server_url and device_token:
+            self.api_client = AutoGLMAPIClient(server_url, device_token)
+        
+        # 2. 检查设备控制模式
         if self.try_accessibility_service():
             self.mode = "accessibility"
-        # 2. 降级到 LADB
         elif self.try_ladb():
             self.mode = "ladb"
-        # 3. 都不可用
         else:
             raise Exception("无可用控制方式")
 ```
 
-### 3. 通信协议
+### 4. 通信协议
 
-**无障碍服务模式**:
+**v2.0 服务端代理模式 (推荐)**:
 ```
 Termux (Python)
+    ↓ 设备令牌认证
+AutoGLM API Server (远程服务器)
+    ↓ AI API Key (安全注入)
+GRS AI / OpenAI API
+    ↓ AI 分析结果
+Termux (Python)
     ↓ HTTP Request (localhost:8080)
-AutoGLM Helper (HTTP Server)
-    ↓ AccessibilityService API
-Android System
-    ↓ 执行操作
-手机屏幕
+AutoGLM Helper → Android 系统 → 手机屏幕
 ```
 
-**LADB 模式**:
+**本地模式 (传统/备用)**:
+```
+Termux (Python) + 本地 API Key
+    ↓ 直接调用 AI API
+GRS AI / OpenAI API
+    ↓ AI 分析结果
+Termux (Python)
+    ↓ HTTP Request (localhost:8080)
+AutoGLM Helper → Android 系统 → 手机屏幕
+```
+
+**LADB 备用模式**:
 ```
 Termux (Python)
     ↓ ADB Command (localhost:5555)
-LADB (ADB Server)
-    ↓ ADB Protocol
-Android System
-    ↓ 执行操作
-手机屏幕
+LADB (ADB Server) → Android 系统 → 手机屏幕
 ```
 
 ## 数据流
@@ -149,17 +199,29 @@ Android System
 
 ## 安全性设计
 
-### 1. 本地通信
-- HTTP 服务器只监听 localhost (127.0.0.1)
+### 1. API Key 安全 (v2.0 新增)
+- AI API Key 仅存储在服务端，客户端无法获取
+- 设备通过独立的设备令牌认证
+- 管理员可随时吊销设备访问权限
+- 支持 API 使用量监控和审计
+
+### 2. 本地通信
+- Android APP HTTP 服务器只监听 localhost (127.0.0.1)
 - 不暴露到外网
 - 无需身份验证（本地通信）
 
-### 2. 权限控制
+### 3. 服务端通信 (v2.0 新增)
+- 支持 HTTPS 加密传输
+- 设备令牌认证机制
+- 管理员令牌分离
+- CORS 安全控制
+
+### 4. 权限控制
 - 无障碍权限仅用于自动化
 - 不收集用户数据
 - 不上传任何信息
 
-### 3. 开源透明
+### 5. 开源透明
 - 所有代码开源
 - 用户可审查
 - 无隐藏功能
@@ -222,7 +284,22 @@ Android System
 curl -L https://链接/deploy.sh | bash
 ```
 
-### 3. 配置 GRS AI
+### 3. 配置 (v2.0 支持两种模式)
+
+**服务端模式 (推荐)**:
+```bash
+# 在服务器上部署 AutoGLM API Server (持有 AI API Key)
+cd server && python main.py
+
+# 注册设备获取令牌
+python admin_cli.py register --name "我的手机" --admin-token xxx
+
+# 在 Termux 中配置
+export AUTOGLM_SERVER_URL="http://your-server:9000"
+export AUTOGLM_DEVICE_TOKEN="aglm_xxx..."
+```
+
+**本地模式 (传统)**:
 ```bash
 export PHONE_AGENT_API_KEY="your_key"
 ```
